@@ -2,6 +2,8 @@
 ELMs = $(wildcard **/*.elm)
 OUTPUT = public/js/app.js
 
+ELM_FLAGS ?= --debug
+
 # -------------------------------------------------
 
 .PHONY: optimize
@@ -11,7 +13,7 @@ optimize: node_modules test review tailwind-build
 
 .PHONY: build
 build: node_modules
-	npm exec -- elm make --debug src/Main.elm --output $(OUTPUT)
+	npm exec -- elm make $(ELM_FLAGS) src/Main.elm --output $(OUTPUT)
 
 node_modules:
 	npm install
