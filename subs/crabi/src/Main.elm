@@ -11,6 +11,7 @@ import Html.Attributes as HA
 import Html.Events as HE
 import Http
 import Json.Decode
+import Search
 import Set exposing (Set)
 import Task
 import Url
@@ -48,24 +49,23 @@ type RemoteData err a
 
 
 type alias Deck =
-    { cards : List Card
-    , keywords : List String
-    }
+    { cards : List Card }
 
 
 type alias Model =
     { query : String
     , completeState : Complete.State
-    , searchResults : List SearchResult
+    , searchState : Search.State Card
+    , searchResults : List (SearchResult Card)
     , deck : RemoteData Http.Error Deck
     , url : Url.Url
     , key : Nav.Key
     }
 
 
-type alias SearchResult =
+type alias SearchResult a =
     { query : String
-    , cards : List Card
+    , cards : List a
     , count : Int
     }
 
@@ -73,7 +73,6 @@ type alias SearchResult =
 type alias Card =
     { kanji : String
     , keywords : List String
-    , searchKeywords : Set String
     , similar : Bool
     }
 
@@ -98,8 +97,9 @@ init _ url key =
     in
     ( { query = query
       , completeState = Complete.closed
-      , deck = Loading
+      , searchState = Search.empty
       , searchResults = []
+      , deck = Loading
       , url = url
       , key = key
       }
@@ -124,14 +124,6 @@ getCards =
                         (\( kanji, keywords ) ->
                             { kanji = kanji
                             , keywords = keywords
-                            , searchKeywords =
-                                Set.fromList
-                                    (List.concat
-                                        [ [ kanji ]
-                                        , keywords
-                                        , keywords |> List.concatMap String.words
-                                        ]
-                                    )
                             , similar = keywords |> List.any (String.startsWith "~")
                             }
                         )
@@ -146,7 +138,16 @@ getCards =
 -------------------------------------------------
 
 
-parseQuery : String -> List String
+searchKeywords : Card -> Set String
+searchKeywords card =
+    [ [ card.kanji ]
+    , List.concatMap String.words card.keywords
+    ]
+        |> List.concat
+        |> Set.fromList
+
+
+parseQuery : String -> List (List String)
 parseQuery query =
     let
         isKanji c =
@@ -170,58 +171,27 @@ parseQuery query =
                 |> String.filter isKanji
                 |> String.split ""
 
-        squish str =
-            str |> String.words |> String.join " "
-
         subqueries str =
             str
                 |> String.split ","
-                |> List.map squish
-                |> unique
-                |> List.filter ((/=) "")
+                |> List.map Search.words
     in
-    (subqueries query ++ extractKanji query) |> unique
+    (subqueries query ++ (extractKanji query |> List.map List.singleton)) |> unique |> List.filter (not << List.isEmpty)
 
 
-search : List Card -> String -> SearchResult
-search cards query =
+search : String -> Search.State a -> SearchResult a
+search query state =
     let
         matchingCards =
             query
                 |> parseQuery
-                |> List.concatMap (\q -> cards |> List.filter (.searchKeywords >> Set.member q))
+                |> List.concatMap (\subquery -> Search.results subquery state)
                 |> unique
     in
     { query = String.trim query
     , cards = matchingCards
     , count = List.length matchingCards
     }
-
-
-successOrEmpty : RemoteData err Deck -> Deck
-successOrEmpty rmtDeck =
-    case rmtDeck of
-        Success deck ->
-            deck
-
-        Loading ->
-            Deck [] []
-
-        Failure _ ->
-            Deck [] []
-
-
-generateSuggestions : List String -> Int -> String -> Complete.State
-generateSuggestions sortedKeywords count query =
-    case String.trim query of
-        "" ->
-            Complete.closed
-
-        trimmedQuery ->
-            sortedKeywords
-                |> List.filter (String.startsWith trimmedQuery)
-                |> List.take count
-                |> Complete.new
 
 
 
@@ -234,7 +204,7 @@ withQuery : String -> Model -> ( Model, Cmd Msg )
 withQuery query model =
     let
         searchResult =
-            search (model.deck |> successOrEmpty |> .cards) query
+            search query model.searchState
     in
     case ( searchResult.count, query == "" ) of
         ( 0, False ) ->
@@ -249,7 +219,7 @@ withQuery query model =
                 |> withSearchResults (searchResult :: model.searchResults)
 
 
-withSearchResults : List SearchResult -> Model -> ( Model, Cmd Msg )
+withSearchResults : List (SearchResult Card) -> Model -> ( Model, Cmd Msg )
 withSearchResults searchResults model =
     let
         query =
@@ -281,10 +251,15 @@ update msg model =
 
         Update (Query query) ->
             let
-                completeState =
-                    generateSuggestions (model.deck |> successOrEmpty |> .keywords) 10 query
+                suggestions =
+                    Search.suggestions 10 (Search.words query) model.searchState
             in
-            ( { model | query = query, completeState = completeState }, Cmd.none )
+            ( { model
+                | query = query
+                , completeState = Complete.new suggestions
+              }
+            , Cmd.none
+            )
 
         Update (State completeState) ->
             ( { model | completeState = completeState }, Cmd.none )
@@ -303,14 +278,10 @@ update msg model =
             model |> withSearchResults newSearchResults
 
         GotCards (Ok cards) ->
-            let
-                keywords =
-                    cards
-                        |> List.map .searchKeywords
-                        |> List.foldl Set.union Set.empty
-                        |> Set.toList
-            in
-            { model | deck = Success (Deck cards keywords) }
+            { model
+                | deck = Success (Deck cards)
+                , searchState = Search.new cards searchKeywords Search.ShowNothing
+            }
                 |> withQuery model.query
 
         GotCards (Err err) ->
@@ -399,7 +370,7 @@ view model =
     }
 
 
-renderResult : Int -> SearchResult -> Html Msg
+renderResult : Int -> SearchResult Card -> Html Msg
 renderResult i searchResult =
     Html.div []
         [ Html.div

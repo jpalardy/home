@@ -2,7 +2,7 @@ module MainTest exposing (suite)
 
 import Expect
 import Main
-import Set
+import Search
 import Test exposing (..)
 
 
@@ -12,22 +12,24 @@ suite =
         cardTreeTrunk =
             { kanji = "幹"
             , keywords = [ "kan", "miki", "tree trunk" ]
-            , searchKeywords = Set.fromList [ "kan", "miki", "tree", "tree trunk", "trunk", "幹" ]
             , similar = False
             }
 
         cardTree =
             { kanji = "木"
             , keywords = [ "moku", "tree" ]
-            , searchKeywords = Set.fromList [ "moku", "tree", "木" ]
             , similar = False
             }
 
         cards =
             [ cardTree, cardTreeTrunk ]
 
+        searchState =
+            Search.new cards Main.searchKeywords Search.ShowNothing
+
         expectResult query list =
-            Main.search cards query
+            searchState
+                |> Main.search query
                 |> .cards
                 |> Expect.equal list
     in
@@ -36,6 +38,12 @@ suite =
             [ test "finds one based on keywords" <|
                 \_ ->
                     expectResult "trunk" [ cardTreeTrunk ]
+            , test "finds one based on multiple keywords" <|
+                \_ ->
+                    expectResult "tree trunk" [ cardTreeTrunk ]
+            , test "finds one based on multiple keywords (reversed)" <|
+                \_ ->
+                    expectResult "tree trunk" [ cardTreeTrunk ]
             , test "finds many based on keywords" <|
                 \_ ->
                     expectResult "tree" [ cardTree, cardTreeTrunk ]
@@ -58,19 +66,19 @@ suite =
         , describe "parseQuery"
             [ test "accepts one-word queries" <|
                 \_ ->
-                    Main.parseQuery "peach" |> Expect.equal [ "peach" ]
+                    Main.parseQuery "peach" |> Expect.equal [ [ "peach" ] ]
             , test "accepts one-word queries (with spaces)" <|
                 \_ ->
-                    Main.parseQuery "    peach    " |> Expect.equal [ "peach" ]
+                    Main.parseQuery "    peach    " |> Expect.equal [ [ "peach" ] ]
             , test "accepts multi-words queries" <|
                 \_ ->
-                    Main.parseQuery "    peach    tree    " |> Expect.equal [ "peach tree" ]
+                    Main.parseQuery "    peach    tree    " |> Expect.equal [ [ "peach", "tree" ] ]
             , test "accepts multi-part queries" <|
                 \_ ->
-                    Main.parseQuery "    peach  ,  tree    " |> Expect.equal [ "peach", "tree" ]
+                    Main.parseQuery "    peach  ,  tree    " |> Expect.equal [ [ "peach" ], [ "tree" ] ]
             , test "accepts complicated queries" <|
                 \_ ->
-                    Main.parseQuery "  the ,   tall  peach  ,  tree    " |> Expect.equal [ "the", "tall peach", "tree" ]
+                    Main.parseQuery "  the ,   tall  peach  ,  tree    " |> Expect.equal [ [ "the" ], [ "tall", "peach" ], [ "tree" ] ]
             , test "accepts empty" <|
                 \_ ->
                     Main.parseQuery "" |> Expect.equal []
@@ -85,15 +93,15 @@ suite =
                     Main.parseQuery "  ,   ,   " |> Expect.equal []
             , test "extracts one kanji" <|
                 \_ ->
-                    Main.parseQuery "子" |> Expect.equal [ "子" ]
+                    Main.parseQuery "子" |> Expect.equal [ [ "子" ] ]
             , test "extracts all kanji" <|
                 \_ ->
-                    Main.parseQuery "子供" |> Expect.equal [ "子供", "子", "供" ]
+                    Main.parseQuery "子供" |> Expect.equal [ [ "子供" ], [ "子" ], [ "供" ] ]
             , test "extracts only kanji" <|
                 \_ ->
-                    Main.parseQuery "子供たち" |> Expect.equal [ "子供たち", "子", "供" ]
+                    Main.parseQuery "子供たち" |> Expect.equal [ [ "子供たち" ], [ "子" ], [ "供" ] ]
             , test "extracts kanji in combination queries" <|
                 \_ ->
-                    Main.parseQuery "   peach ,   tree  , 子供たち , さる   " |> Expect.equal [ "peach", "tree", "子供たち", "さる", "子", "供" ]
+                    Main.parseQuery "   peach ,   tree  , 子供たち , さる   " |> Expect.equal [ [ "peach" ], [ "tree" ], [ "子供たち" ], [ "さる" ], [ "子" ], [ "供" ] ]
             ]
         ]
