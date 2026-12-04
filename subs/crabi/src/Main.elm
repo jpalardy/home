@@ -21,11 +21,8 @@ import Url.Parser.Query
 
 
 -------------------------------------------------
-
-
-type Target
-    = Query String
-    | State Complete.State
+-- MODEL
+-------------------------------------------------
 
 
 type Msg
@@ -37,6 +34,11 @@ type Msg
     | UrlRequested Browser.UrlRequest
     | UrlChanged Url.Url
     | KeyDown String
+
+
+type Target
+    = Query String
+    | State Complete.State
 
 
 type RemoteData err a
@@ -78,6 +80,8 @@ type alias Card =
 
 
 -------------------------------------------------
+-- INIT
+-------------------------------------------------
 
 
 init : () -> Url.Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -105,19 +109,8 @@ init _ url key =
 
 
 -------------------------------------------------
-
-
-generateSuggestions : List String -> Int -> String -> Complete.State
-generateSuggestions sortedKeywords count query =
-    case String.trim query of
-        "" ->
-            Complete.closed
-
-        trimmedQuery ->
-            sortedKeywords
-                |> List.filter (String.startsWith trimmedQuery)
-                |> List.take count
-                |> Complete.new
+-- BACKEND
+-------------------------------------------------
 
 
 getCards : Cmd Msg
@@ -147,140 +140,10 @@ getCards =
     Http.get { url = "cards.json", expect = Http.expectJson GotCards cardsDecoder }
 
 
-subscriptions : Model -> Sub Msg
-subscriptions _ =
-    Events.onKeyDown (Json.Decode.map KeyDown (Json.Decode.field "key" Json.Decode.string))
-
-
 
 -------------------------------------------------
-
-
-successOrEmpty : RemoteData err Deck -> Deck
-successOrEmpty rmtDeck =
-    case rmtDeck of
-        Success deck ->
-            deck
-
-        Loading ->
-            Deck [] []
-
-        Failure _ ->
-            Deck [] []
-
-
-withSearchResults : List SearchResult -> Model -> ( Model, Cmd Msg )
-withSearchResults searchResults model =
-    let
-        query =
-            searchResults
-                |> List.head
-                |> Maybe.map .query
-                |> Maybe.withDefault ""
-    in
-    ( { model | searchResults = searchResults }
-    , Nav.replaceUrl model.key <| Url.Builder.relative [] [ Url.Builder.string "q" query ]
-    )
-
-
-updateSearch : String -> Model -> ( Model, Cmd Msg )
-updateSearch query model =
-    let
-        searchResult =
-            search (model.deck |> successOrEmpty |> .cards) query
-    in
-    case ( searchResult.count, query == "" ) of
-        ( 0, False ) ->
-            ( model, Cmd.none )
-
-        ( 0, True ) ->
-            { model | query = "", completeState = Complete.closed }
-                |> withSearchResults model.searchResults
-
-        _ ->
-            { model | query = "", completeState = Complete.closed }
-                |> withSearchResults (searchResult :: model.searchResults)
-
-
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
-    let
-        focusQueryCmd =
-            Task.attempt (\_ -> Noop) (Dom.focus "query")
-    in
-    case msg of
-        Noop ->
-            ( model, Cmd.none )
-
-        Update (Query query) ->
-            let
-                completeState =
-                    generateSuggestions (model.deck |> successOrEmpty |> .keywords) 10 query
-            in
-            ( { model | query = query, completeState = completeState }, Cmd.none )
-
-        Update (State completeState) ->
-            ( { model | completeState = completeState }, Cmd.none )
-
-        Search query ->
-            updateSearch query model
-
-        DeleteResult i ->
-            let
-                newSearchResults =
-                    model.searchResults
-                        |> List.indexedMap Tuple.pair
-                        |> List.filter (Tuple.first >> (/=) i)
-                        |> List.map Tuple.second
-            in
-            model |> withSearchResults newSearchResults
-
-        GotCards (Ok cards) ->
-            let
-                keywords =
-                    cards
-                        |> List.map .searchKeywords
-                        |> List.foldl Set.union Set.empty
-                        |> Set.toList
-            in
-            { model | deck = Success (Deck cards keywords) }
-                |> updateSearch model.query
-
-        GotCards (Err err) ->
-            ( { model | deck = Failure err }, Cmd.none )
-
-        UrlRequested urlRequest ->
-            case urlRequest of
-                Browser.Internal url ->
-                    ( model, Nav.pushUrl model.key (Url.toString url) )
-
-                Browser.External href ->
-                    ( model, Nav.load href )
-
-        UrlChanged url ->
-            ( { model | url = url }, Cmd.none )
-
-        KeyDown "/" ->
-            ( model, focusQueryCmd )
-
-        KeyDown "?" ->
-            ( model, focusQueryCmd )
-
-        -- first ESC: close completion (implicit in Complete widget)
-        -- second ESC: clear query
-        -- third ESC: clear results
-        KeyDown "Escape" ->
-            (if model.query == "" then
-                model |> withSearchResults []
-
-             else
-                model |> updateSearch ""
-            )
-                |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, focusQueryCmd ])
-
-        KeyDown _ ->
-            ( model, Cmd.none )
-
+-- SEARCH
+-------------------------------------------------
 
 
 parseQuery : String -> List String
@@ -335,7 +198,160 @@ search cards query =
     }
 
 
+successOrEmpty : RemoteData err Deck -> Deck
+successOrEmpty rmtDeck =
+    case rmtDeck of
+        Success deck ->
+            deck
 
+        Loading ->
+            Deck [] []
+
+        Failure _ ->
+            Deck [] []
+
+
+generateSuggestions : List String -> Int -> String -> Complete.State
+generateSuggestions sortedKeywords count query =
+    case String.trim query of
+        "" ->
+            Complete.closed
+
+        trimmedQuery ->
+            sortedKeywords
+                |> List.filter (String.startsWith trimmedQuery)
+                |> List.take count
+                |> Complete.new
+
+
+
+-------------------------------------------------
+-- HELPERS: STATE
+-------------------------------------------------
+
+
+withQuery : String -> Model -> ( Model, Cmd Msg )
+withQuery query model =
+    let
+        searchResult =
+            search (model.deck |> successOrEmpty |> .cards) query
+    in
+    case ( searchResult.count, query == "" ) of
+        ( 0, False ) ->
+            ( model, Cmd.none )
+
+        ( 0, True ) ->
+            { model | query = "", completeState = Complete.closed }
+                |> withSearchResults model.searchResults
+
+        _ ->
+            { model | query = "", completeState = Complete.closed }
+                |> withSearchResults (searchResult :: model.searchResults)
+
+
+withSearchResults : List SearchResult -> Model -> ( Model, Cmd Msg )
+withSearchResults searchResults model =
+    let
+        query =
+            searchResults
+                |> List.head
+                |> Maybe.map .query
+                |> Maybe.withDefault ""
+    in
+    ( { model | searchResults = searchResults }
+    , Nav.replaceUrl model.key <| Url.Builder.relative [] [ Url.Builder.string "q" query ]
+    )
+
+
+
+-------------------------------------------------
+-- UPDATE
+-------------------------------------------------
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    let
+        focusQueryCmd =
+            Task.attempt (\_ -> Noop) (Dom.focus "query")
+    in
+    case msg of
+        Noop ->
+            ( model, Cmd.none )
+
+        Update (Query query) ->
+            let
+                completeState =
+                    generateSuggestions (model.deck |> successOrEmpty |> .keywords) 10 query
+            in
+            ( { model | query = query, completeState = completeState }, Cmd.none )
+
+        Update (State completeState) ->
+            ( { model | completeState = completeState }, Cmd.none )
+
+        Search query ->
+            withQuery query model
+
+        DeleteResult i ->
+            let
+                newSearchResults =
+                    model.searchResults
+                        |> List.indexedMap Tuple.pair
+                        |> List.filter (Tuple.first >> (/=) i)
+                        |> List.map Tuple.second
+            in
+            model |> withSearchResults newSearchResults
+
+        GotCards (Ok cards) ->
+            let
+                keywords =
+                    cards
+                        |> List.map .searchKeywords
+                        |> List.foldl Set.union Set.empty
+                        |> Set.toList
+            in
+            { model | deck = Success (Deck cards keywords) }
+                |> withQuery model.query
+
+        GotCards (Err err) ->
+            ( { model | deck = Failure err }, Cmd.none )
+
+        UrlRequested urlRequest ->
+            case urlRequest of
+                Browser.Internal url ->
+                    ( model, Nav.pushUrl model.key (Url.toString url) )
+
+                Browser.External href ->
+                    ( model, Nav.load href )
+
+        UrlChanged url ->
+            ( { model | url = url }, Cmd.none )
+
+        KeyDown "/" ->
+            ( model, focusQueryCmd )
+
+        KeyDown "?" ->
+            ( model, focusQueryCmd )
+
+        -- first ESC: close completion (implicit in Complete widget)
+        -- second ESC: clear query
+        -- third ESC: clear results
+        KeyDown "Escape" ->
+            (if model.query == "" then
+                model |> withSearchResults []
+
+             else
+                model |> withQuery ""
+            )
+                |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, focusQueryCmd ])
+
+        KeyDown _ ->
+            ( model, Cmd.none )
+
+
+
+-------------------------------------------------
+-- VIEW
 -------------------------------------------------
 
 
@@ -486,6 +502,13 @@ renderPrompt =
 
 
 -------------------------------------------------
+-- MAIN
+-------------------------------------------------
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Events.onKeyDown (Json.Decode.map KeyDown (Json.Decode.field "key" Json.Decode.string))
 
 
 main : Program () Model Msg
