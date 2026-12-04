@@ -5,6 +5,7 @@ import Browser.Dom as Dom
 import Browser.Events as Events
 import Browser.Navigation as Nav
 import Complete
+import Helpers exposing (..)
 import Html exposing (Html)
 import Html.Attributes as HA
 import Html.Events as HE
@@ -281,15 +282,6 @@ update msg model =
             ( model, Cmd.none )
 
 
-unique : List a -> List a
-unique list =
-    case list of
-        [] ->
-            []
-
-        x :: rest ->
-            x :: unique (List.filter ((/=) x) rest)
-
 
 parseQuery : String -> List String
 parseQuery query =
@@ -459,14 +451,6 @@ renderCard card =
     let
         wanikaniURL kanji =
             Url.Builder.crossOrigin "https://www.wanikani.com/" [ "kanji", kanji ] []
-
-        renderIf : Bool -> Html msg -> Html msg
-        renderIf condition content =
-            if condition then
-                content
-
-            else
-                Html.text ""
     in
     Html.div
         [ HA.class "w-[250px] h-[155px] border-3 rounded-md border-blue-900 bg-blue-200 grid grid-cols-2 relative group" ]
