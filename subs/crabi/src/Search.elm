@@ -1,4 +1,4 @@
-module Search exposing (EmptyQuery(..), State, empty, new, results, suggestions, words)
+module Search exposing (EmptyQuery(..), State, empty, new, results, suggestions, suggestionsWords, words)
 
 import Array exposing (Array)
 import Dict exposing (Dict)
@@ -7,7 +7,7 @@ import Set exposing (Set)
 
 
 -------------------------------------------------
--- helper, if needed
+-- helpers, if needed
 
 
 words : String -> List String
@@ -16,6 +16,15 @@ words str =
         |> String.toLower
         |> String.words
         |> List.filter (\word -> word /= "" && word /= "-")
+
+
+suggestionsWords : String -> List String
+suggestionsWords str =
+    if String.endsWith " " str then
+        words str ++ [ "" ]
+
+    else
+        words str
 
 
 

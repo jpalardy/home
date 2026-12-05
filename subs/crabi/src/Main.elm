@@ -252,7 +252,7 @@ update msg model =
         Update (Query query) ->
             let
                 suggestions =
-                    Search.suggestions 10 (Search.words query) model.searchState
+                    Search.suggestions 10 (Search.suggestionsWords query) model.searchState
             in
             ( { model
                 | query = query
