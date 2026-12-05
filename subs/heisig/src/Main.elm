@@ -1,16 +1,18 @@
-module Main exposing (main)
+module Main exposing (..)
 
 import Browser
 import Browser.Dom as Dom
 import Browser.Events as Events
 import Browser.Navigation as Nav
 import Complete
+import Helpers exposing (..)
 import Html exposing (Html)
 import Html.Attributes as HA
 import Html.Events as HE
 import Http
 import Json.Decode
 import Regex
+import Search
 import Set exposing (Set)
 import Task
 import Url
@@ -21,11 +23,8 @@ import Url.Parser.Query
 
 
 -------------------------------------------------
-
-
-type Target
-    = Query String
-    | State Complete.State
+-- MODEL
+-------------------------------------------------
 
 
 type Msg
@@ -39,6 +38,11 @@ type Msg
     | KeyDown String
 
 
+type Target
+    = Query String
+    | State Complete.State
+
+
 type RemoteData err a
     = Loading
     | Failure err
@@ -46,24 +50,23 @@ type RemoteData err a
 
 
 type alias Deck =
-    { cards : List Card
-    , keywords : List String
-    }
+    { cards : List Card }
 
 
 type alias Model =
     { query : String
     , completeState : Complete.State
-    , searchResults : List SearchResult
+    , searchState : Search.State Card
+    , searchResults : List (SearchResult Card)
     , deck : RemoteData Http.Error Deck
     , url : Url.Url
     , key : Nav.Key
     }
 
 
-type alias SearchResult =
+type alias SearchResult a =
     { query : String
-    , cards : List Card
+    , cards : List a
     , count : Int
     }
 
@@ -72,11 +75,12 @@ type alias Card =
     { no : Int
     , keyword : String
     , kanji : String
-    , searchKeywords : Set String
     }
 
 
 
+-------------------------------------------------
+-- INIT
 -------------------------------------------------
 
 
@@ -94,8 +98,9 @@ init _ url key =
     in
     ( { query = query
       , completeState = Complete.closed
-      , deck = Loading
+      , searchState = Search.empty
       , searchResults = []
+      , deck = Loading
       , url = url
       , key = key
       }
@@ -105,19 +110,8 @@ init _ url key =
 
 
 -------------------------------------------------
-
-
-generateSuggestions : List String -> Int -> String -> Complete.State
-generateSuggestions sortedKeywords count query =
-    case String.trim query of
-        "" ->
-            Complete.closed
-
-        trimmedQuery ->
-            sortedKeywords
-                |> List.filter (String.startsWith trimmedQuery)
-                |> List.take count
-                |> Complete.new
+-- BACKEND
+-------------------------------------------------
 
 
 getCards : Cmd Msg
@@ -125,16 +119,6 @@ getCards =
     let
         cardsDecoder : Json.Decode.Decoder (List Card)
         cardsDecoder =
-            let
-                nonalpha =
-                    Regex.fromString "[^a-z']" |> Maybe.withDefault Regex.never
-
-                tokenize text =
-                    text
-                        |> String.toLower
-                        |> Regex.replace nonalpha (always " ")
-                        |> String.words
-            in
             Json.Decode.keyValuePairs Json.Decode.string
                 |> Json.Decode.map
                     (List.indexedMap
@@ -142,7 +126,6 @@ getCards =
                             { no = i + 1
                             , keyword = keyword
                             , kanji = kanji
-                            , searchKeywords = Set.fromList ([ String.toLower keyword, String.fromInt (i + 1), kanji ] ++ tokenize keyword)
                             }
                         )
                     )
@@ -150,47 +133,89 @@ getCards =
     Http.get { url = "heisig.min.json", expect = Http.expectJson GotCards cardsDecoder }
 
 
-subscriptions : Model -> Sub Msg
-subscriptions _ =
-    Events.onKeyDown (Json.Decode.map KeyDown (Json.Decode.field "key" Json.Decode.string))
+
+-------------------------------------------------
+-- SEARCH
+-------------------------------------------------
+
+
+searchKeywords : Card -> Set String
+searchKeywords card =
+    let
+        nonalpha =
+            Regex.fromString "[^a-z']" |> Maybe.withDefault Regex.never
+
+        tokenize text =
+            text
+                |> String.toLower
+                |> Regex.replace nonalpha (always " ")
+                |> String.words
+    in
+    [ [ String.fromInt card.no, card.kanji ]
+    , tokenize card.keyword
+    ]
+        |> List.concat
+        |> Set.fromList
+
+
+parseQuery : String -> List (List String)
+parseQuery query =
+    let
+        isKanji c =
+            let
+                code =
+                    Char.toCode c
+            in
+            -- CJK Unified Ideographs (the main block)
+            (code >= 0x4E00 && code <= 0x9FFF)
+                -- Extension A
+                || (code >= 0x3400 && code <= 0x4DBF)
+                -- CJK Compatibility Ideographs
+                || (code >= 0xF900 && code <= 0xFAFF)
+                -- Extension B (rare kanji)
+                || (code >= 0x00020000 && code <= 0x0002A6DF)
+                -- 々 (iteration mark)
+                || (code == 0x3005)
+
+        extractKanji str =
+            str
+                |> String.filter isKanji
+                |> String.split ""
+
+        subqueries str =
+            str
+                |> String.split ","
+                |> List.map Search.words
+    in
+    (subqueries query ++ (extractKanji query |> List.map List.singleton)) |> unique |> List.filter (not << List.isEmpty)
+
+
+search : String -> Search.State a -> SearchResult a
+search query state =
+    let
+        matchingCards =
+            query
+                |> parseQuery
+                |> List.concatMap (\subquery -> Search.results subquery state)
+                |> unique
+    in
+    { query = String.trim query
+    , cards = matchingCards
+    , count = List.length matchingCards
+    }
 
 
 
 -------------------------------------------------
+-- HELPERS: STATE
+-------------------------------------------------
 
 
-successOrEmpty : RemoteData err Deck -> Deck
-successOrEmpty rmtDeck =
-    case rmtDeck of
-        Success deck ->
-            deck
-
-        Loading ->
-            Deck [] []
-
-        Failure _ ->
-            Deck [] []
-
-
-withSearchResults : List SearchResult -> Model -> ( Model, Cmd Msg )
-withSearchResults searchResults model =
-    let
-        query =
-            searchResults
-                |> List.head
-                |> Maybe.map .query
-                |> Maybe.withDefault ""
-    in
-    ( { model | searchResults = searchResults }
-    , Nav.replaceUrl model.key <| Url.Builder.relative [] [ Url.Builder.string "q" query ]
-    )
-
-
-updateSearch : String -> Model -> ( Model, Cmd Msg )
-updateSearch query model =
+withQuery : String -> Model -> ( Model, Cmd Msg )
+withQuery query model =
     let
         searchResult =
-            search (model.deck |> successOrEmpty |> .cards) query
+            search query model.searchState
     in
     case ( searchResult.count, query == "" ) of
         ( 0, False ) ->
@@ -205,6 +230,26 @@ updateSearch query model =
                 |> withSearchResults (searchResult :: model.searchResults)
 
 
+withSearchResults : List (SearchResult Card) -> Model -> ( Model, Cmd Msg )
+withSearchResults searchResults model =
+    let
+        query =
+            searchResults
+                |> List.head
+                |> Maybe.map .query
+                |> Maybe.withDefault ""
+    in
+    ( { model | searchResults = searchResults }
+    , Nav.replaceUrl model.key <| Url.Builder.relative [] [ Url.Builder.string "q" query ]
+    )
+
+
+
+-------------------------------------------------
+-- UPDATE
+-------------------------------------------------
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     let
@@ -217,16 +262,21 @@ update msg model =
 
         Update (Query query) ->
             let
-                completeState =
-                    generateSuggestions (model.deck |> successOrEmpty |> .keywords) 10 query
+                suggestions =
+                    Search.suggestions 10 (Search.suggestionsWords query) model.searchState
             in
-            ( { model | query = query, completeState = completeState }, Cmd.none )
+            ( { model
+                | query = query
+                , completeState = Complete.new suggestions
+              }
+            , Cmd.none
+            )
 
         Update (State completeState) ->
             ( { model | completeState = completeState }, Cmd.none )
 
         Search query ->
-            updateSearch query model
+            withQuery query model
 
         DeleteResult i ->
             let
@@ -239,15 +289,11 @@ update msg model =
             model |> withSearchResults newSearchResults
 
         GotCards (Ok cards) ->
-            let
-                keywords =
-                    cards
-                        |> List.map .searchKeywords
-                        |> List.foldl Set.union Set.empty
-                        |> Set.toList
-            in
-            { model | deck = Success (Deck cards keywords) }
-                |> updateSearch model.query
+            { model
+                | deck = Success (Deck cards)
+                , searchState = Search.new cards searchKeywords Search.ShowNothing
+            }
+                |> withQuery model.query
 
         GotCards (Err err) ->
             ( { model | deck = Failure err }, Cmd.none )
@@ -277,7 +323,7 @@ update msg model =
                 model |> withSearchResults []
 
              else
-                model |> updateSearch ""
+                model |> withQuery ""
             )
                 |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, focusQueryCmd ])
 
@@ -285,69 +331,9 @@ update msg model =
             ( model, Cmd.none )
 
 
-unique : List a -> List a
-unique list =
-    case list of
-        [] ->
-            []
 
-        x :: rest ->
-            x :: unique (List.filter ((/=) x) rest)
-
-
-parseQuery : String -> List String
-parseQuery query =
-    let
-        isKanji c =
-            let
-                code =
-                    Char.toCode c
-            in
-            -- CJK Unified Ideographs (the main block)
-            (code >= 0x4E00 && code <= 0x9FFF)
-                -- Extension A
-                || (code >= 0x3400 && code <= 0x4DBF)
-                -- CJK Compatibility Ideographs
-                || (code >= 0xF900 && code <= 0xFAFF)
-                -- Extension B (rare kanji)
-                || (code >= 0x00020000 && code <= 0x0002A6DF)
-                -- 々 (iteration mark)
-                || (code == 0x3005)
-
-        extractKanji str =
-            str
-                |> String.filter isKanji
-                |> String.split ""
-
-        squish str =
-            str |> String.words |> String.join " "
-
-        subqueries str =
-            str
-                |> String.split ","
-                |> List.map squish
-                |> unique
-                |> List.filter ((/=) "")
-    in
-    (subqueries query ++ extractKanji query) |> unique
-
-
-search : List Card -> String -> SearchResult
-search cards query =
-    let
-        matchingCards =
-            query
-                |> parseQuery
-                |> List.concatMap (\q -> cards |> List.filter (.searchKeywords >> Set.member q))
-                |> unique
-    in
-    { query = String.trim query
-    , cards = matchingCards
-    , count = List.length matchingCards
-    }
-
-
-
+-------------------------------------------------
+-- VIEW
 -------------------------------------------------
 
 
@@ -395,7 +381,7 @@ view model =
     }
 
 
-renderResult : Int -> SearchResult -> Html Msg
+renderResult : Int -> SearchResult Card -> Html Msg
 renderResult i searchResult =
     Html.div []
         [ Html.div
@@ -480,6 +466,13 @@ renderPrompt =
 
 
 -------------------------------------------------
+-- MAIN
+-------------------------------------------------
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Events.onKeyDown (Json.Decode.map KeyDown (Json.Decode.field "key" Json.Decode.string))
 
 
 main : Program () Model Msg
