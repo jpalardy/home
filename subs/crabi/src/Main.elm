@@ -281,7 +281,9 @@ update msg model =
         GotCards (Ok cards) ->
             { model
                 | deck = Success (Deck cards)
-                , searchState = Search.new cards searchKeywords Search.ShowNothing
+                , searchState =
+                    Search.new cards searchKeywords Search.ShowNothing
+                        |> Search.filterSuggestions (not << String.startsWith "~")
             }
                 |> withQuery model.query
 
