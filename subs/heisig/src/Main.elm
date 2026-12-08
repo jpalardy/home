@@ -29,18 +29,14 @@ import Url.Parser.Query
 
 type Msg
     = Noop
-    | Update Target
+    | UpdateQuery String
+    | UpdateState Complete.State String
     | Search String
     | DeleteResult Int
     | GotCards (Result Http.Error (List Card))
     | UrlRequested Browser.UrlRequest
     | UrlChanged Url.Url
     | KeyDown String
-
-
-type Target
-    = Query String
-    | State Complete.State
 
 
 type RemoteData err a
@@ -260,7 +256,7 @@ update msg model =
         Noop ->
             ( model, Cmd.none )
 
-        Update (Query query) ->
+        UpdateQuery query ->
             let
                 suggestions =
                     Search.suggestions 10 (Search.suggestionsWords query) model.searchState
@@ -272,8 +268,13 @@ update msg model =
             , Cmd.none
             )
 
-        Update (State completeState) ->
-            ( { model | completeState = completeState }, Cmd.none )
+        UpdateState completeState query ->
+            ( { model
+                | query = query
+                , completeState = completeState
+              }
+            , Cmd.none
+            )
 
         Search query ->
             withQuery query model
@@ -437,8 +438,8 @@ renderSearchForm query completeState =
             ]
             completeState
             query
-            { updateQuery = Query >> Update
-            , updateState = State >> Update
+            { updateQuery = UpdateQuery
+            , updateState = UpdateState
             , acceptQuery = Search
             }
         ]

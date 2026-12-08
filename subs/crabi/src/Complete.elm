@@ -35,7 +35,7 @@ closed =
 
 type alias Callbacks msg =
     { updateQuery : String -> msg
-    , updateState : State -> msg
+    , updateState : State -> String -> msg
     , acceptQuery : String -> msg
     }
 
@@ -96,8 +96,8 @@ selection state =
 --}
 
 
-keyDecoder : State -> Callbacks msg -> Json.Decode.Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
-keyDecoder state messages =
+keyDecoder : String -> State -> Callbacks msg -> Json.Decode.Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
+keyDecoder query state messages =
     let
         -- https://thoughtbot.com/blog/advanced-dom-event-handlers-in-elm
         suppressedEvent =
@@ -115,10 +115,24 @@ keyDecoder state messages =
             (\key ->
                 case ( state, key ) of
                     ( Opened _ _, "ArrowDown" ) ->
-                        handleWith <| messages.updateState (next state)
+                        let
+                            newState =
+                                next state
+
+                            newQuery =
+                                selection newState |> Maybe.withDefault query
+                        in
+                        handleWith <| messages.updateState (next state) newQuery
 
                     ( Opened _ _, "ArrowUp" ) ->
-                        handleWith <| messages.updateState (prev state)
+                        let
+                            newState =
+                                prev state
+
+                            newQuery =
+                                selection newState |> Maybe.withDefault query
+                        in
+                        handleWith <| messages.updateState (prev state) newQuery
 
                     ( Opened _ _, "Enter" ) ->
                         case selection state of
@@ -137,7 +151,7 @@ keyDecoder state messages =
                                 suppressedEvent
 
                     ( Opened _ _, "Escape" ) ->
-                        handleWith <| messages.updateState Closed
+                        handleWith <| messages.updateState Closed query
 
                     _ ->
                         suppressedEvent
@@ -159,8 +173,8 @@ render attrs state query messages =
             (attrs
                 ++ [ HA.value query
                    , HE.onInput messages.updateQuery
-                   , HE.onBlur (messages.updateState Closed)
-                   , HE.custom "keydown" (keyDecoder state messages)
+                   , HE.onBlur (messages.updateState Closed query)
+                   , HE.custom "keydown" (keyDecoder query state messages)
                    , HA.autocomplete False
                    , HA.attribute "autocapitalize" "off"
                    , HA.attribute "autocorrect" "off"
