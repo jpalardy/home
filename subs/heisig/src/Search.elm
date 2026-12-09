@@ -1,4 +1,4 @@
-module Search exposing (EmptyQuery(..), State, empty, new, results, suggestions, suggestionsWords, words)
+module Search exposing (EmptyQuery(..), State, empty, filterSuggestions, new, results, suggestions, suggestionsWords, words)
 
 import Array exposing (Array)
 import Dict exposing (Dict)
@@ -40,6 +40,7 @@ type State a
     = State
         { items : Array a
         , index : Dict String (Set Int)
+        , suggestible : List String
         , emptyQuery : EmptyQuery
         }
 
@@ -47,18 +48,21 @@ type State a
 new : List a -> (a -> Set String) -> EmptyQuery -> State a
 new items keywordsFn emptyQuery =
     let
-        addItem ( id, item ) index =
+        addItem ( id, item ) idx =
             Set.foldl
                 (\kw -> Dict.update kw (Maybe.withDefault Set.empty >> Set.insert id >> Just))
-                index
+                idx
                 (keywordsFn item)
-    in
-    State
-        { items = Array.fromList items
-        , index =
+
+        index =
             items
                 |> List.indexedMap Tuple.pair
                 |> List.foldl addItem Dict.empty
+    in
+    State
+        { items = Array.fromList items
+        , index = index
+        , suggestible = Dict.keys index
         , emptyQuery = emptyQuery
         }
 
@@ -66,6 +70,11 @@ new items keywordsFn emptyQuery =
 empty : State a
 empty =
     new [] (always Set.empty) ShowNothing
+
+
+filterSuggestions : (String -> Bool) -> State a -> State a
+filterSuggestions filterFn (State state) =
+    State { state | suggestible = List.filter filterFn state.suggestible }
 
 
 
@@ -88,7 +97,7 @@ results query ((State { items, emptyQuery }) as state) =
 
 
 suggestions : Int -> List String -> State a -> List String
-suggestions count query ((State { index }) as state) =
+suggestions count query ((State { index, suggestible }) as state) =
     let
         -- inlined to avoid List.Extra dependency
         unconsLast list =
@@ -124,16 +133,29 @@ suggestions count query ((State { index }) as state) =
                     else
                         ( prefix, "" )
 
-                isSuggestion ( kw, postings ) =
+                isSuggestion kw =
                     String.startsWith barePrefix kw
                         && not (List.member kw subquery)
-                        && overlapsMatching postings
+                        && overlapsMatching (Dict.get kw index |> Maybe.withDefault Set.empty)
+
+                collect n kws =
+                    case kws of
+                        [] ->
+                            []
+
+                        kw :: rest ->
+                            if n <= 0 then
+                                []
+
+                            else if isSuggestion kw then
+                                kw :: collect (n - 1) rest
+
+                            else
+                                collect n rest
             in
-            index
-                |> Dict.toList
-                |> List.filter isSuggestion
-                |> List.take count
-                |> List.map (\( kw, _ ) -> String.join " " (subquery ++ [ sign ++ kw ]))
+            suggestible
+                |> collect count
+                |> List.map (\kw -> String.join " " (subquery ++ [ sign ++ kw ]))
 
 
 
