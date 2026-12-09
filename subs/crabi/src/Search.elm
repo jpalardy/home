@@ -137,10 +137,24 @@ suggestions count query ((State { index, suggestible }) as state) =
                     String.startsWith barePrefix kw
                         && not (List.member kw subquery)
                         && overlapsMatching (Dict.get kw index |> Maybe.withDefault Set.empty)
+
+                collect n kws =
+                    case kws of
+                        [] ->
+                            []
+
+                        kw :: rest ->
+                            if n <= 0 then
+                                []
+
+                            else if isSuggestion kw then
+                                kw :: collect (n - 1) rest
+
+                            else
+                                collect n rest
             in
             suggestible
-                |> List.filter isSuggestion
-                |> List.take count
+                |> collect count
                 |> List.map (\kw -> String.join " " (subquery ++ [ sign ++ kw ]))
 
 
