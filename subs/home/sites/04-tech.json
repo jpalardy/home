@@ -188,5 +188,10 @@
     "alias": "local",
     "visit": "http://localhost/",
     "search": "http://localhost:%s/"
+  },
+  {
+    "alias": "learnxiny",
+    "visit": "https://learnxinyminutes.com/",
+    "search": "https://learnxinyminutes.com/%s/"
   }
 ]
