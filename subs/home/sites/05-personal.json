@@ -15,6 +15,11 @@
     "search": "https://gist.github.com/search?q=%s"
   },
   {
+    "alias": "cb",
+    "search": "https://codeberg.org/explore/repos?q=%s&sort=moststars",
+    "visit": "https://codeberg.org/jpalardy"
+  },
+  {
     "alias": "yts",
     "visit": "https://www.youtube.com/feed/subscriptions",
     "search": "https://www.youtube.com/feed/subscriptions"
