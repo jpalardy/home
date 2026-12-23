@@ -75,6 +75,11 @@
     "visit": "https://duckduckgo.com"
   },
   {
+    "alias": "kagi",
+    "search": "https://kagi.com/search?q=%s",
+    "visit": "https://kagi.com/"
+  },
+  {
     "alias": "wp",
     "search": "https://en.wikipedia.org/?search=%s",
     "visit": "https://en.wikipedia.org"
