@@ -17,6 +17,8 @@ import Task
 
 
 -------------------------------------------------
+-- MODEL
+-------------------------------------------------
 
 
 type WrappedError
@@ -57,6 +59,8 @@ type alias Model =
 
 
 -------------------------------------------------
+-- PORTS
+-------------------------------------------------
 
 
 port redirect : String -> Cmd msg
@@ -69,6 +73,8 @@ port restoredFromBfcache : (Json.Decode.Value -> msg) -> Sub msg
 
 
 
+-------------------------------------------------
+-- HELPERS
 -------------------------------------------------
 
 
@@ -134,7 +140,14 @@ tabComplete model =
         |> withCompletions completions
 
 
+focus : Cmd Msg
+focus =
+    Task.attempt (\_ -> NoOp) (Browser.Dom.focus "q")
 
+
+
+-------------------------------------------------
+-- BACKEND
 -------------------------------------------------
 
 
@@ -147,6 +160,8 @@ getSites =
 
 
 
+-------------------------------------------------
+-- INIT
 -------------------------------------------------
 
 
@@ -164,6 +179,12 @@ init initialText =
       }
     , Cmd.batch [ getSites, focus ]
     )
+
+
+
+-------------------------------------------------
+-- UPDATE
+-------------------------------------------------
 
 
 trySubmit : Model -> ( Model, Cmd Msg )
@@ -235,6 +256,8 @@ update msg model =
 
 
 
+-------------------------------------------------
+-- VIEW
 -------------------------------------------------
 
 
@@ -353,16 +376,7 @@ renderError wrappedError =
 
 
 -------------------------------------------------
--- helpers
--------------------------------------------------
-
-
-focus : Cmd Msg
-focus =
-    Task.attempt (\_ -> NoOp) (Browser.Dom.focus "q")
-
-
-
+-- MAIN
 -------------------------------------------------
 
 
@@ -374,10 +388,6 @@ subscriptions _ =
         , addSites (Json.Decode.decodeValue Site.fromJson >> Result.mapError DecodeError >> GotSites)
         , restoredFromBfcache (always <| RestoredFromBfcache)
         ]
-
-
-
--------------------------------------------------
 
 
 main : Program String Model Msg

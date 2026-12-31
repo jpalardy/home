@@ -10,6 +10,12 @@ import Json.Decode as Decode
 import Task
 
 
+
+-------------------------------------------------
+-- MODEL
+-------------------------------------------------
+
+
 type Msg
     = UpdateText String
     | KeyDown String
@@ -22,6 +28,12 @@ type alias Model =
     }
 
 
+
+-------------------------------------------------
+-- INIT
+-------------------------------------------------
+
+
 init : () -> ( Model, Cmd Msg )
 init _ =
     ( { inputText = ""
@@ -29,6 +41,12 @@ init _ =
       }
     , Cmd.none
     )
+
+
+
+-------------------------------------------------
+-- UPDATE
+-------------------------------------------------
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -47,17 +65,10 @@ update msg model =
             ( model, Cmd.none )
 
 
-subscriptions : Model -> Sub Msg
-subscriptions _ =
-    Browser.Events.onKeyDown (Decode.map KeyDown (Decode.field "key" Decode.string))
 
-
-
-{--
 -------------------------------------------------
-    helpers
+-- HELPERS
 -------------------------------------------------
---}
 
 
 lines : String -> List String
@@ -86,11 +97,9 @@ convertToMl str =
 
 
 
-{--
 -------------------------------------------------
-    view
+-- VIEW
 -------------------------------------------------
---}
 
 
 view : Model -> Html Msg
@@ -110,6 +119,17 @@ view model =
             [ text outputText
             ]
         ]
+
+
+
+-------------------------------------------------
+-- MAIN
+-------------------------------------------------
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Browser.Events.onKeyDown (Decode.map KeyDown (Decode.field "key" Decode.string))
 
 
 main : Program () Model Msg

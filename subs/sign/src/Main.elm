@@ -19,9 +19,9 @@ import Url.Parser.Query
 
 
 
-{--
 -------------------------------------------------
---}
+-- MODEL
+-------------------------------------------------
 
 
 type Msg
@@ -50,9 +50,9 @@ type alias Phrase =
 
 
 
-{--
 -------------------------------------------------
---}
+-- INIT
+-------------------------------------------------
 
 
 init : () -> Url.Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -78,9 +78,9 @@ init _ url key =
 
 
 
-{--
 -------------------------------------------------
---}
+-- HELPERS
+-------------------------------------------------
 
 
 getPhrases : Cmd Msg
@@ -114,9 +114,9 @@ focusOn id =
 
 
 
-{--
 -------------------------------------------------
---}
+-- UPDATE
+-------------------------------------------------
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -179,15 +179,10 @@ update msg model =
             ( { model | query = model.query ++ ch }, focusOn "input" )
 
 
-subscriptions : Model -> Sub Msg
-subscriptions _ =
-    onKeyUp (Decode.map KeyUp (Decode.field "key" Decode.string))
 
-
-
-{--
 -------------------------------------------------
---}
+-- VIEW
+-------------------------------------------------
 
 
 view : Model -> Browser.Document Msg
@@ -309,9 +304,14 @@ renderError httpErr =
 
 
 
-{--
 -------------------------------------------------
---}
+-- MAIN
+-------------------------------------------------
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    onKeyUp (Decode.map KeyUp (Decode.field "key" Decode.string))
 
 
 main : Program () Model Msg
